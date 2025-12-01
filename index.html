@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mini Roblox: Keliling Indonesia 38 Provinsi</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600&display=swap');
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Fredoka', sans-serif;
+            background-color: #87CEEB;
+            user-select: none;
+        }
+
+        canvas { cursor: grab; }
+        canvas:active { cursor: grabbing; }
+
+        /* --- UI UTAMA (GAME) --- */
+        #game-ui {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none;
+            display: none; /* Hidden by default until game starts */
+        }
+
+        .hud-panel {
+            position: absolute; top: 20px; left: 20px;
+            background: rgba(0, 0, 0, 0.5); padding: 15px; border-radius: 12px;
+            color: white; font-size: 18px; backdrop-filter: blur(8px);
+            border: 2px solid rgba(255, 255, 255, 0.4); pointer-events: auto;
+            min-width: 180px; box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+        }
+
+        .leaderboard-panel {
+            position: absolute; top: 20px; right: 20px;
+            background: rgba(0, 0, 0, 0.6); padding: 15px; border-radius: 12px;
+            color: white; font-size: 16px; backdrop-filter: blur(8px);
+            border: 2px solid rgba(255, 215, 0, 0.6); pointer-events: auto; width: 200px;
+        }
+        .lb-title { text-align: center; color: #FFD700; margin-bottom: 10px; font-weight: bold; border-bottom: 1px solid #555; padding-bottom: 5px;}
+        .lb-item { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 14px; }
+        .lb-item.me { color: #00ff00; font-weight: bold; }
+        .hud-item { margin-bottom: 5px; display: flex; align-items: center; gap: 10px; }
+
+        /* --- MAIN MENU (MAP) --- */
+        #main-menu {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: #87CEEB; /* Sky Blue background for map context */
+            z-index: 300; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            overflow: hidden;
+        }
+        
+        .menu-header {
+            position: absolute; top: 20px;
+            text-align: center; color: white;
+            text-shadow: 0 4px 0 rgba(0,0,0,0.5); z-index: 310;
+            background: rgba(0,0,0,0.3);
+            padding: 10px 30px;
+            border-radius: 20px;
+            backdrop-filter: blur(5px);
+        }
+        .menu-header h1 { font-size: 48px; margin: 0; }
+        .menu-header p { font-size: 20px; margin: 5px 0; opacity: 0.9; }
+
+        /* Map Container */
+        .map-container {
+            position: relative;
+            width: 95%;
+            max-width: 1400px;
+            /* Aspect ratio adjusted roughly for Indonesia map image */
+            aspect-ratio: 2.2 / 1; 
+            margin-top: 60px;
+            background: #1e90ff; /* Ocean color filling the gaps */
+            border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            overflow: hidden;
+            border: 4px solid white;
+        }
+
+        /* The Map Image */
+        .map-image {
+            width: 100%;
+            height: 100%;
+            object-fit: fill; /* Fill to ensure coordinate system matches */
+            display: block;
+        }
+
+        /* Level Pins */
+        .map-pin {
+            position: absolute;
+            width: 18px; height: 18px;
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            cursor: pointer;
+            border: 2px solid white;
+            box-shadow: 0 4px 5px rgba(0,0,0,0.5);
+            transition: transform 0.2s, background-color 0.2s;
+            z-index: 305;
+        }
+        .map-pin:hover { transform: translate(-50%, -50%) scale(1.5); z-index: 310; }
+        
+        /* Pin States */
+        .pin-locked { background-color: #555; border-color: #999; cursor: not-allowed; }
+        .pin-unlocked { background-color: #00ff00; border-color: white; animation: pulse-green 2s infinite; }
+        .pin-current { background-color: #FFD700; border-color: #FFA500; transform: translate(-50%, -50%) scale(1.3); z-index: 309; animation: bounce-pin 1s infinite; }
+
+        /* Tooltip */
+        .pin-tooltip {
+            position: absolute; bottom: 25px; left: 50%; transform: translateX(-50%);
+            background: rgba(0,0,0,0.9); color: white; padding: 5px 12px; border-radius: 8px;
+            white-space: nowrap; font-size: 14px; pointer-events: none; opacity: 0; transition: opacity 0.2s;
+            font-weight: bold; border: 1px solid white; z-index: 320;
+        }
+        .map-pin:hover .pin-tooltip { opacity: 1; }
+
+        @keyframes bounce-pin { 0%, 100% { transform: translate(-50%, -50%) scale(1.3); } 50% { transform: translate(-50%, -60%) scale(1.3); } }
+        @keyframes pulse-green { 0% { box-shadow: 0 0 0 0 rgba(0, 255, 0, 0.7); } 70% { box-shadow: 0 0 0 10px rgba(0, 255, 0, 0); } 100% { box-shadow: 0 0 0 0 rgba(0, 255, 0, 0); } }
+
+        /* --- OVERLAYS --- */
+        #level-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: linear-gradient(135deg, #00BFFF, #1E90FF);
+            display: none; flex-direction: column; justify-content: center; align-items: center;
+            color: white; z-index: 200; pointer-events: auto; text-align: center;
+        }
+        #level-title { font-size: 50px; font-weight: 800; text-shadow: 0 4px 10px rgba(0,0,0,0.5); }
+        #level-subtitle { font-size: 30px; margin-top: 10px; font-weight: bold; }
+        
+        #interaction-prompt {
+            position: absolute; bottom: 150px; left: 50%; transform: translateX(-50%);
+            background: #ffffff; color: #333; padding: 12px 30px; border-radius: 50px;
+            font-weight: bold; font-size: 20px; display: none;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.3); animation: bounce 1s infinite;
+            border: 3px solid #2980b9;
+        }
+        @keyframes bounce { 0%, 100% { transform: translateX(-50%) translateY(0); } 50% { transform: translateX(-50%) translateY(-8px); } }
+
+        /* Modals */
+        .modal {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            background: white; padding: 25px; border-radius: 20px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.6); width: 90%; max-width: 450px; text-align: center;
+            pointer-events: auto; display: none; z-index: 100; border: 5px solid #2980b9;
+        }
+        .modal h2 { margin-top: 0; color: #333; }
+        .btn {
+            background: #27ae60; color: white; border: none; padding: 12px 20px;
+            border-radius: 10px; font-size: 16px; cursor: pointer; margin: 5px;
+            font-family: 'Fredoka', sans-serif; font-weight: bold; box-shadow: 0 4px 0 #219653;
+        }
+        .btn:active { transform: translateY(4px); box-shadow: none; }
+        .btn-close { background: #c0392b; box-shadow: 0 4px 0 #962d22; }
+        .btn-menu { background: #e67e22; box-shadow: 0 4px 0 #d35400; position: absolute; top: 20px; left: 20px; z-index: 250; }
+        .btn-answer { background: #2980b9; width: 100%; margin: 8px 0; box-shadow: 0 4px 0 #216596; font-size: 18px; }
+        .btn-upgrade { background: #d35400; width: 100%; margin: 8px 0; display: flex; justify-content: space-between; box-shadow: 0 4px 0 #a84300; }
+        .upgrade-cost { background: rgba(0,0,0,0.2); padding: 2px 8px; border-radius: 6px;}
+        
+        .controls-info {
+            position: absolute; bottom: 20px; right: 20px; color: white;
+            background: rgba(0,0,0,0.6); padding: 15px; border-radius: 10px;
+            font-size: 14px; pointer-events: none; text-align: right;
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <!-- MAIN MENU (MAP SELECTION) -->
+    <div id="main-menu">
+        <div class="menu-header">
+            <h1>KELILING INDONESIA</h1>
+            <p>Pilih Provinsi untuk Memulai Petualangan!</p>
+            <div style="margin-top:10px; font-size:16px;">💰 Total Poin: <span id="menu-points">0</span></div>
+        </div>
+        
+        <div class="map-container" id="map-container">
+            <!-- Peta Indonesia -->
+            <img src="https://i.imgur.com/QDiPpvs.png" class="map-image" alt="Peta Indonesia">
+            
+            <!-- Pins will be injected here by JS -->
+        </div>
+    </div>
+
+    <!-- Level Transition Screen -->
+    <div id="level-overlay">
+        <div id="level-title">KELILING INDONESIA</div>
+        <div id="level-subtitle">Provinsi Aceh</div>
+        <div id="level-desc">Serambi Mekkah</div>
+        <button class="btn" style="margin-top: 30px; font-size: 20px; background: #FFD700; color: #d35400; box-shadow: 0 4px 0 #b39700;" onclick="enterWorld()">MULAI PETUALANGAN</button>
+    </div>
+
+    <div id="game-ui">
+        <button class="btn btn-menu" onclick="showMainMenu()">🏠 PETA</button>
+
+        <div class="hud-panel" style="top: 80px;">
+            <div class="hud-item" style="font-size: 14px; opacity: 0.8;">📍 Lokasi:</div>
+            <div class="hud-item" style="color: #FFD700; font-weight: bold; margin-top:-5px;" id="province-display">Aceh</div>
+            <div class="hud-item" style="font-size: 14px;">Level: <span id="level-display">1</span>/38</div>
+            <div class="hud-item">💰 Poin: <span id="points-display">0</span></div>
+            <div class="hud-item">⚡ Speed: <span id="speed-display">1</span>x</div>
+            <div class="hud-item">🦘 Jump: <span id="jump-display">1</span>x</div>
+        </div>
+
+        <div class="leaderboard-panel">
+            <div class="lb-title">🏆 SISWA BERPRESTASI</div>
+            <div id="leaderboard-list"></div>
+        </div>
+
+        <div id="interaction-prompt">Tekan [E]</div>
+
+        <div id="quiz-modal" class="modal">
+            <h2 id="quiz-title">Cerdas Cermat</h2>
+            <div style="background:#f1f8e9; padding:15px; border-radius:10px; margin-bottom:15px; border: 1px solid #8bc34a;">
+                <p id="quiz-question" style="margin:0; font-size: 24px; color: #33691e;">...</p>
+            </div>
+            <div id="quiz-options"></div>
+            <button class="btn btn-close" onclick="closeModal('quiz-modal')">Nyerah</button>
+        </div>
+
+        <div id="shop-modal" class="modal">
+            <h2>🏪 Oleh-Oleh Khas</h2>
+            <p>Tukar poinmu di sini!</p>
+            <button class="btn btn-upgrade" onclick="buyUpgrade('speed')"><span>⚡ Sepatu Kebut</span> <span class="upgrade-cost">50 Poin</span></button>
+            <button class="btn btn-upgrade" onclick="buyUpgrade('jump')"><span>🦘 Sandal Lompat</span> <span class="upgrade-cost">50 Poin</span></button>
+            <button class="btn btn-upgrade" onclick="buyUpgrade('skin')"><span>👕 Baju Adat Baru</span> <span class="upgrade-cost">100 Poin</span></button>
+            <div id="shop-message" style="height: 20px; margin-top:5px; font-weight:bold; color: #c0392b;"></div>
+            <button class="btn btn-close" onclick="closeModal('shop-modal')">Tutup</button>
+        </div>
+
+        <div class="controls-info">
+            <b>🖱️ Tahan Klik</b> : Putar Kamera<br>
+            <b>W A S D</b> : Jalan<br>
+            <b>SPASI</b> : Lompat<br>
+            <b>E</b> : Interaksi
+        </div>
+    </div>
+
+    <script>
+        // --- 1. CONFIGURATION & DATA ---
+        const gameState = {
+            level: 1,
+            maxLevels: 38,
+            maxUnlocked: 1, // Start with only 1 unlocked
+            points: 0,
+            speedLvl: 1,
+            jumpLvl: 1,
+            colorIdx: 0,
+            colors: [0x34495e, 0x8e44ad, 0x2c3e50, 0xd35400, 0x27ae60, 0x7f8c8d],
+            isModalOpen: false,
+            activeZone: null,
+            camTheta: Math.PI,
+            camPhi: Math.PI / 4,
+            camRadius: 18,
+            isDragging: false,
+            sceneObjects: [],
+            clouds: [],
+            animals: [],
+            waterParticles: [],
+            mapLimit: 280,
+            mapSize: 600
+        };
+
+        // Coordinates adjusted to match the new image map
+        const PROVINCES = [
+            // SUMATERA
+            { id: 1, name: "Aceh", type: "hutan", desc: "Serambi Mekkah", x: 2, y: 10 },
+            { id: 2, name: "Sumatera Utara", type: "gunung", desc: "Danau Toba", x: 6, y: 22 },
+            { id: 3, name: "Sumatera Barat", type: "sawah", desc: "Jam Gadang", landmark: "gadang", x: 8, y: 38 },
+            { id: 4, name: "Riau", type: "hutan", desc: "Bumi Lancang Kuning", x: 12, y: 32 },
+            { id: 5, name: "Kepulauan Riau", type: "pantai", desc: "Negeri Segantang Lada", x: 16, y: 28 },
+            { id: 6, name: "Jambi", type: "hutan", desc: "Candi Muaro Jambi", x: 14, y: 45 },
+            { id: 7, name: "Sumatera Selatan", type: "kota", desc: "Jembatan Ampera", water: true, x: 16, y: 55 },
+            { id: 8, name: "Bangka Belitung", type: "pantai", desc: "Laskar Pelangi", x: 20, y: 50 },
+            { id: 9, name: "Bengkulu", type: "hutan", desc: "Bunga Rafflesia", x: 11, y: 55 },
+            { id: 10, name: "Lampung", type: "pantai", desc: "Gerbang Sumatera", x: 18, y: 65 },
+            
+            // JAWA
+            { id: 11, name: "DKI Jakarta", type: "kota", desc: "Monas", landmark: "monas", x: 22, y: 75 },
+            { id: 12, name: "Banten", type: "pantai", desc: "Baduy", x: 20, y: 76 },
+            { id: 13, name: "Jawa Barat", type: "gunung", desc: "Gedung Sate", x: 24, y: 80 },
+            { id: 14, name: "Jawa Tengah", type: "sawah", desc: "Borobudur", x: 29, y: 80 },
+            { id: 15, name: "DI Yogyakarta", type: "sawah", desc: "Malioboro", x: 29, y: 86 },
+            { id: 16, name: "Jawa Timur", type: "gunung", desc: "Bromo", x: 34, y: 82 },
+
+            // BALI NUSA
+            { id: 17, name: "Bali", type: "pantai", desc: "Pulau Dewata", landmark: "candi", x: 39, y: 84 },
+            { id: 18, name: "Nusa Tenggara Barat", type: "savana", desc: "Mandalika", x: 43, y: 84 },
+            { id: 19, name: "Nusa Tenggara Timur", type: "savana", desc: "Komodo", x: 52, y: 88 },
+
+            // KALIMANTAN
+            { id: 20, name: "Kalimantan Barat", type: "hutan", desc: "Khatulistiwa", x: 28, y: 35 },
+            { id: 21, name: "Kalimantan Tengah", type: "hutan", desc: "Tanjung Puting", x: 33, y: 48 },
+            { id: 22, name: "Kalimantan Selatan", type: "hutan", desc: "Pasar Terapung", x: 37, y: 55 },
+            { id: 23, name: "Kalimantan Timur", type: "hutan", desc: "IKN", x: 38, y: 35 },
+            { id: 24, name: "Kalimantan Utara", type: "gunung", desc: "Perbatasan", x: 38, y: 20 },
+
+            // SULAWESI
+            { id: 25, name: "Sulawesi Utara", type: "pantai", desc: "Bunaken", x: 58, y: 20 },
+            { id: 26, name: "Gorontalo", type: "gunung", desc: "Otanaha", x: 54, y: 28 },
+            { id: 27, name: "Sulawesi Tengah", type: "hutan", desc: "Danau Poso", x: 52, y: 40 },
+            { id: 28, name: "Sulawesi Barat", type: "pantai", desc: "Sandeq", x: 47, y: 48 },
+            { id: 29, name: "Sulawesi Selatan", type: "pantai", desc: "Toraja", x: 49, y: 58 },
+            { id: 30, name: "Sulawesi Tenggara", type: "pantai", desc: "Wakatobi", x: 55, y: 52 },
+
+            // MALUKU
+            { id: 31, name: "Maluku", type: "pantai", desc: "Banda Neira", x: 66, y: 55 },
+            { id: 32, name: "Maluku Utara", type: "pantai", desc: "Ternate Tidore", x: 66, y: 28 },
+
+            // PAPUA
+            { id: 33, name: "Papua Barat Daya", type: "pantai", desc: "Sorong", x: 72, y: 35 },
+            { id: 34, name: "Papua Barat", type: "pantai", desc: "Raja Ampat", x: 76, y: 42 },
+            { id: 35, name: "Papua Tengah", type: "gunung", desc: "Puncak Jaya", x: 82, y: 48 },
+            { id: 36, name: "Papua", type: "hutan", desc: "Jayapura", x: 88, y: 35 },
+            { id: 37, name: "Papua Pegunungan", type: "gunung", desc: "Baliem", x: 88, y: 48 },
+            { id: 38, name: "Papua Selatan", type: "savana", desc: "Merauke", x: 88, y: 65 }
+        ];
+
+        const leaderboardData = [
+            { name: "Budi", points: 2500 },
+            { name: "Siti", points: 2100 },
+            { name: "Udin", points: 1800 },
+            { name: "Dewi", points: 1200 },
+            { name: "Asep", points: 800 }
+        ];
+
+        const zones = [];
+
+        // --- 2. UI FUNCTIONS ---
+
+        function renderMainMenu() {
+            const container = document.getElementById('map-container');
+            // Remove old pins but keep map image (first child)
+            const pins = container.querySelectorAll('.map-pin');
+            pins.forEach(p => p.remove());
+            
+            document.getElementById('menu-points').innerText = gameState.points;
+
+            PROVINCES.forEach(p => {
+                const pin = document.createElement('div');
+                const isLocked = p.id > gameState.maxUnlocked;
+                const isCurrent = p.id === gameState.maxUnlocked; 
+                
+                let classes = 'map-pin ';
+                if (isLocked) classes += 'pin-locked';
+                else if (isCurrent && !isLocked) classes += 'pin-current'; 
+                else classes += 'pin-unlocked';
+
+                pin.className = classes;
+                pin.style.left = p.x + '%';
+                pin.style.top = p.y + '%';
+                
+                // Tooltip
+                const tooltip = document.createElement('div');
+                tooltip.className = 'pin-tooltip';
+                tooltip.innerText = isLocked ? `🔒 ${p.name}` : `${p.id}. ${p.name}`;
+                pin.appendChild(tooltip);
+
+                if(!isLocked) {
+                    pin.onclick = () => selectLevel(p.id);
+                }
+
+                container.appendChild(pin);
+            });
+        }
+
+        function showMainMenu() {
+            document.getElementById('main-menu').style.display = 'flex';
+            document.getElementById('game-ui').style.display = 'none';
+            document.getElementById('level-overlay').style.display = 'none';
+            renderMainMenu();
+        }
+
+        function selectLevel(id) {
+            gameState.level = id;
+            document.getElementById('main-menu').style.display = 'none';
+            
+            // Show transition overlay
+            const p = PROVINCES[id-1];
+            const overlay = document.getElementById('level-overlay');
+            overlay.style.display = 'flex'; overlay.style.opacity = '1';
+            document.getElementById('level-title').innerText = p.name;
+            document.getElementById('level-subtitle').innerText = "Provinsi ke-" + p.id;
+            document.getElementById('level-desc').innerText = p.desc;
+        }
+
+        window.enterWorld = function() {
+            const overlay = document.getElementById('level-overlay');
+            overlay.style.opacity = '0';
+            setTimeout(() => {
+                overlay.style.display = 'none';
+                document.getElementById('game-ui').style.display = 'block';
+                generateWorld();
+                player.position.set(0, 10, 0);
+                updateHUD();
+                initAudio();
+            }, 1000);
+        };
+
+        // --- 3. THREE.JS SETUP ---
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1500);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        document.body.appendChild(renderer.domElement);
+
+        let audioCtx;
+        function initAudio() {
+            if(audioCtx) return;
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const scale = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25];
+            function playNote() {
+                if(audioCtx.state === 'suspended') audioCtx.resume();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                const note = scale[Math.floor(Math.random() * scale.length)];
+                const freq = Math.random() > 0.8 ? note * 2 : note;
+                osc.frequency.value = freq; osc.type = 'sine';
+                osc.connect(gain); gain.connect(audioCtx.destination);
+                const now = audioCtx.currentTime;
+                const duration = 0.5 + Math.random();
+                gain.gain.setValueAtTime(0, now);
+                gain.gain.linearRampToValueAtTime(0.05, now + 0.1);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+                osc.start(now); osc.stop(now + duration);
+                setTimeout(playNote, 400 + Math.random() * 600);
+            }
+            playNote();
+        }
+
+        // --- 4. WORLD GENERATION ---
+        function getThemeConfig(provData) {
+            let config = { ground: 0x66CD00, fog: 0x87CEEB, water: 0x00BFFF };
+            if (provData.type === 'pantai') config = { ground: 0xF4A460, fog: 0x40E0D0, water: 0x00FFFF };
+            else if (provData.type === 'hutan') config = { ground: 0x228B22, fog: 0xAFEEEE, water: 0x40E0D0 };
+            else if (provData.type === 'gunung') config = { ground: 0x555555, fog: 0x708090, water: 0x5F9EA0 };
+            else if (provData.type === 'kota') config = { ground: 0x7f8c8d, fog: 0xbdc3c7, water: 0x2980b9 };
+            else if (provData.type === 'savana') config = { ground: 0xDAA520, fog: 0xFFE4B5, water: 0x00BFFF };
+            return config;
+        }
+
+        function clearScene() {
+            gameState.sceneObjects.forEach(obj => {
+                scene.remove(obj);
+                if(obj.geometry) obj.geometry.dispose();
+                if(obj.material) {
+                    if(Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());
+                    else obj.material.dispose();
+                }
+            });
+            gameState.sceneObjects = [];
+            gameState.clouds = [];
+            gameState.animals = [];
+            gameState.waterParticles = [];
+        }
+
+        function noise(x, z) { return Math.sin(x * 0.03) * Math.cos(z * 0.03) + Math.sin(x*0.01 + z*0.01)*2; }
+        function getRiverDepth(x, z) {
+            const riverPathX = Math.sin(z * 0.04) * 60;
+            const distToRiver = Math.abs(x - riverPathX);
+            if(distToRiver < 15) { const t = distToRiver / 15; return -8 * (1 - t*t); }
+            return 0;
+        }
+
+        function getTerrainHeight(x, z) {
+            const prov = PROVINCES[gameState.level - 1];
+            let y = 0;
+            const dist = Math.sqrt(x*x + z*z);
+
+            if (dist < 80) { y = 0; } else { let n = noise(x, z); if (n < 0) n = 0; y = n * 4; }
+
+            if (prov.type === 'sawah') y = Math.floor(y * 0.5) * 3; 
+            else if (prov.type === 'gunung') { y *= 2.5; y += Math.random() * 2; }
+            else if (prov.type === 'pantai' || prov.type === 'kota') { if(dist > 80) y = noise(x,z) * 1.5; if(prov.type === 'pantai' && x > 150) y -= 10; }
+
+            const limitStart = gameState.mapLimit - 60;
+            if (dist > limitStart) {
+                if (prov.type === 'pantai') y -= (dist - limitStart) * 1.2;
+                else { const t = (dist - limitStart) / 60; y += t * t * 50; }
+            }
+
+            const riverDepth = getRiverDepth(x, z);
+            if (prov.type !== 'kota') y += riverDepth; else if (riverDepth < -1) y += riverDepth * 0.5;
+            return y;
+        }
+
+        function generateWorld() {
+            clearScene();
+            const prov = PROVINCES[gameState.level - 1];
+            const theme = getThemeConfig(prov);
+            scene.background = new THREE.Color(theme.fog);
+            scene.fog = new THREE.Fog(theme.fog, 80, 400);
+
+            const ambient = new THREE.AmbientLight(theme.fog, 0.6); scene.add(ambient); gameState.sceneObjects.push(ambient);
+            const dirLight = new THREE.DirectionalLight(0xffffff, 1.1); dirLight.position.set(150, 300, 100); dirLight.castShadow = true;
+            dirLight.shadow.bias = -0.0001; dirLight.shadow.normalBias = 0.05; 
+            dirLight.shadow.mapSize.width = 4096; dirLight.shadow.mapSize.height = 4096;
+            dirLight.shadow.camera.left = -400; dirLight.shadow.camera.right = 400; dirLight.shadow.camera.top = 400; dirLight.shadow.camera.bottom = -400;
+            scene.add(dirLight); gameState.sceneObjects.push(dirLight);
+
+            const geo = new THREE.PlaneGeometry(gameState.mapSize, gameState.mapSize, 180, 180); geo.rotateX(-Math.PI / 2);
+            const pos = geo.attributes.position; const colors = []; const baseColor = new THREE.Color(theme.ground);
+
+            for(let i=0; i<pos.count; i++){
+                const x = pos.getX(i); const z = pos.getZ(i);
+                let y = getTerrainHeight(x, z); const rDepth = getRiverDepth(x, z);
+                pos.setY(i, y);
+                const col = baseColor.clone(); const n = noise(x*2, z*2); col.offsetHSL(0, 0, n * 0.05);
+                if (rDepth < -2 && prov.type !== 'kota') col.setHex(0xC2B280); 
+                else if (prov.type === 'gunung' && y > 20) col.setHex(0x3e2723); 
+                else if (prov.type === 'sawah' && y % 3 < 0.5) col.offsetHSL(0, 0, -0.1); 
+                else if (prov.type === 'kota') { if (Math.abs(x) % 40 < 5 || Math.abs(z) % 40 < 5) col.setHex(0x2c3e50); }
+                colors.push(col.r, col.g, col.b);
+            }
+            geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3)); geo.computeVertexNormals();
+            const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1.0, flatShading: false });
+            const terrain = new THREE.Mesh(geo, mat); terrain.receiveShadow = true; terrain.castShadow = true;
+            scene.add(terrain); gameState.sceneObjects.push(terrain);
+
+            const waterGeo = new THREE.PlaneGeometry(gameState.mapSize, gameState.mapSize); waterGeo.rotateX(-Math.PI / 2);
+            const waterMat = new THREE.MeshStandardMaterial({ color: theme.water, transparent: true, opacity: 0.7, roughness: 0.1 });
+            const water = new THREE.Mesh(waterGeo, waterMat); water.position.y = -4.1; scene.add(water); gameState.sceneObjects.push(water);
+
+            const objCount = 350;
+            for(let i=0; i<objCount; i++){
+                const x = (Math.random()-0.5)* (gameState.mapLimit * 1.9);
+                const z = (Math.random()-0.5)* (gameState.mapLimit * 1.9);
+                const y = getTerrainHeight(x, z); const rDepth = getRiverDepth(x, z);
+                if (rDepth < -1 && prov.type !== 'kota') continue; 
+                const dist = Math.sqrt(x*x+z*z); if (dist < 25) continue; 
+                if (dist > gameState.mapLimit - 70 && prov.type === 'pantai') continue; 
+
+                if (prov.type === 'kota') { if (Math.random() > 0.6) createBuilding(x, y, z); else createBush(x, y, z); } 
+                else if (prov.type === 'sawah' || prov.type === 'hutan') { const rand = Math.random(); if(rand > 0.85) createCoconutTree(x, y, z); else if(rand > 0.75) createBananaTree(x, y, z); else if(rand > 0.5) createBush(x, y, z); else createGrass(x, y, z); } 
+                else if (prov.type === 'pantai') { if (Math.random() > 0.7) createCoconutTree(x, y, z); else createRock(x, y, z, 0xEEDC82); } 
+                else if (prov.type === 'savana') { if (Math.random() > 0.8) createBush(x, y, z, 0x8B4513); else createGrass(x, y, z); } 
+                else { createRock(x, y, z); if (Math.random() > 0.9) createPineTree(x, y, z); }
+            }
+
+            if (prov.type === 'sawah' || prov.type === 'hutan' || prov.type === 'savana') { for(let i=0; i<15; i++) { const x = (Math.random()-0.5)*200; const z = (Math.random()-0.5)*200; if(Math.sqrt(x*x + z*z) < 25) continue; createCow(x, getTerrainHeight(x,z), z); } }
+            for(let i=0; i<30; i++) { createCloud((Math.random()-0.5)*600, 70 + Math.random()*30, (Math.random()-0.5)*600); }
+            if(prov.landmark === 'monas') createMonas(0, 0, -40); else if (prov.landmark === 'gadang') createRumahGadang(0, 0, -40);
+
+            createZone(30, 0, 30, 'shop', 'WARUNG', prov);
+            createZone(-30, 0, 30, 'quiz_easy', 'LATIHAN', prov);
+            createZone(-30, 0, -30, 'quiz_med', 'ULANGAN', prov);
+            createZone(30, 0, -30, 'quiz_med', 'TUGAS', prov);
+            
+            const angle = Math.random() * Math.PI * 2; const r = gameState.mapLimit - 80; 
+            createZone(Math.cos(angle)*r, 0, Math.sin(angle)*r, 'level_up', 'BATAS PROVINSI', prov);
+        }
+
+        // --- 5. OBJECTS ---
+        function createBuilding(x, y, z) { const h = 5 + Math.random() * 15; const w = 4 + Math.random() * 2; const geo = new THREE.BoxGeometry(w, h, w); const mat = new THREE.MeshStandardMaterial({ color: Math.random()>0.5 ? 0x95a5a6 : 0x7f8c8d }); const mesh = new THREE.Mesh(geo, mat); mesh.position.set(x, y + h/2, z); mesh.castShadow = true; const winGeo = new THREE.BoxGeometry(w+0.1, 0.5, w+0.1); const winMat = new THREE.MeshBasicMaterial({color: 0xF1C40F}); for(let i=2; i<h-1; i+=2) { const win = new THREE.Mesh(winGeo, winMat); win.position.set(0, i - h/2, 0); mesh.add(win); } scene.add(mesh); gameState.sceneObjects.push(mesh); }
+        function createMonas(x, yBase, z) { const y = getTerrainHeight(x, z); const group = new THREE.Group(); const base = new THREE.Mesh(new THREE.BoxGeometry(10, 2, 10), new THREE.MeshStandardMaterial({color:0xFFFFFF})); base.position.y = 1; const tower = new THREE.Mesh(new THREE.CylinderGeometry(1, 2, 30, 4), new THREE.MeshStandardMaterial({color:0xFFFFFF})); tower.position.y = 16; const cup = new THREE.Mesh(new THREE.CylinderGeometry(3, 1, 2, 4), new THREE.MeshStandardMaterial({color:0xFFFFFF})); cup.position.y = 31; const flame = new THREE.Mesh(new THREE.ConeGeometry(1, 4, 8), new THREE.MeshStandardMaterial({color:0xFFD700, emissive:0xFFA500})); flame.position.y = 34; group.add(base, tower, cup, flame); group.position.set(x, y, z); scene.add(group); gameState.sceneObjects.push(group); }
+        function createRumahGadang(x, yBase, z) { const y = getTerrainHeight(x, z); const group = new THREE.Group(); const body = new THREE.Mesh(new THREE.BoxGeometry(10, 6, 6), new THREE.MeshStandardMaterial({color:0x8B4513})); body.position.y = 3; const roofMat = new THREE.MeshStandardMaterial({color:0x8B0000}); const r1 = new THREE.Mesh(new THREE.ConeGeometry(3, 6, 4), roofMat); r1.scale.x=1.5; r1.position.set(-4, 7, 0); r1.rotation.z=0.2; const r2 = new THREE.Mesh(new THREE.ConeGeometry(3, 6, 4), roofMat); r2.scale.x=1.5; r2.position.set(4, 7, 0); r2.rotation.z=-0.2; const r3 = new THREE.Mesh(new THREE.ConeGeometry(2, 4, 4), roofMat); r3.position.set(0, 6, 0); group.add(body, r1, r2, r3); group.position.set(x, y, z); scene.add(group); gameState.sceneObjects.push(group); }
+        function createWaterfall(x, yBase, z, height) { const geo = new THREE.PlaneGeometry(10, height); const mat = new THREE.MeshBasicMaterial({color: 0xDDFFFF, transparent: true, opacity: 0.8, side: THREE.DoubleSide}); const fall = new THREE.Mesh(geo, mat); fall.position.set(x, yBase + height/2, z); scene.add(fall); gameState.sceneObjects.push(fall); const pGeo = new THREE.BoxGeometry(12, 2, 12); const pMat = new THREE.MeshBasicMaterial({color: 0xFFFFFF, transparent: true, opacity: 0.4}); const mist = new THREE.Mesh(pGeo, pMat); mist.position.set(x, yBase, z); scene.add(mist); gameState.sceneObjects.push(mist); gameState.waterParticles.push({mesh: mist, speed: 0.05, baseY: yBase}); }
+        function createPineTree(x,y,z){const t=new THREE.Mesh(new THREE.CylinderGeometry(0.5,0.8,4,6),new THREE.MeshStandardMaterial({color:0x3E2723}));t.position.set(x,y+2,z);scene.add(t);gameState.sceneObjects.push(t);const l=new THREE.Mesh(new THREE.ConeGeometry(3,8,6),new THREE.MeshStandardMaterial({color:0x2F4F4F}));l.position.set(x,y+6,z);scene.add(l);gameState.sceneObjects.push(l);}
+        function createBananaTree(x,y,z){const g=new THREE.Group();const t=new THREE.Mesh(new THREE.CylinderGeometry(0.2,0.3,4,6),new THREE.MeshStandardMaterial({color:0x9ACD32}));t.position.y=2;g.add(t);const lg=new THREE.BoxGeometry(2,0.1,0.8);const lm=new THREE.MeshStandardMaterial({color:0x6B8E23});for(let i=0;i<4;i++){const l=new THREE.Mesh(lg,lm);l.position.set(0,3.5,0);l.rotation.y=(i*Math.PI/2);l.rotation.z=Math.PI/6;l.translateY(0.5);l.translateX(1);g.add(l);}g.position.set(x,y,z);scene.add(g);gameState.sceneObjects.push(g);}
+        function createCoconutTree(x,y,z){const h=6+Math.random()*3;const t=new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.5,h,7),new THREE.MeshStandardMaterial({color:0x8B4513}));t.position.set(x,y+h/2,z);t.rotation.x=(Math.random()-0.5)*0.3;t.rotation.z=(Math.random()-0.5)*0.3;scene.add(t);gameState.sceneObjects.push(t);const l=new THREE.Mesh(new THREE.ConeGeometry(3.5,1.5,7),new THREE.MeshStandardMaterial({color:0x228B22}));const tp=new THREE.Vector3(0,h/2,0).applyEuler(t.rotation).add(t.position);l.position.copy(tp);l.scale.set(1.5,0.5,1.5);scene.add(l);gameState.sceneObjects.push(l);}
+        function createBamboo(x,y,z){const g=new THREE.Group();const m=new THREE.MeshStandardMaterial({color:0x556B2F});for(let i=0;i<3;i++){const h=5+Math.random()*4;const s=new THREE.Mesh(new THREE.CylinderGeometry(0.1,0.15,h,5),m);s.position.set((Math.random()-0.5)*1.5,h/2,(Math.random()-0.5)*1.5);s.rotation.x=(Math.random()-0.5)*0.15;s.rotation.z=(Math.random()-0.5)*0.15;g.add(s);}g.position.set(x,y,z);scene.add(g);gameState.sceneObjects.push(g);}
+        function createBush(x,y,z,c=0x228B22){const g=new THREE.DodecahedronGeometry(0.8+Math.random()*0.5);const m=new THREE.MeshStandardMaterial({color:c});const b=new THREE.Mesh(g,m);b.position.set(x,y+0.6,z);scene.add(b);gameState.sceneObjects.push(b);}
+        function createGrass(x,y,z){const g=new THREE.ConeGeometry(0.1,0.5,3);const m=new THREE.MeshStandardMaterial({color:0x32CD32});for(let i=0;i<3;i++){const b=new THREE.Mesh(g,m);b.position.set(x+(Math.random()-0.5),y+0.25,z+(Math.random()-0.5));b.rotation.y=Math.random()*3;b.rotation.x=(Math.random()-0.5);scene.add(b);gameState.sceneObjects.push(b);}}
+        function createRock(x,y,z,c=0x777777){const s=1+Math.random()*2;const m=new THREE.Mesh(new THREE.DodecahedronGeometry(s,0),new THREE.MeshStandardMaterial({color:c,flatShading:true}));m.position.set(x,y+s/3,z);m.rotation.set(Math.random(),Math.random(),Math.random());scene.add(m);gameState.sceneObjects.push(m);}
+        function createCloud(x,y,z){const g=new THREE.Group();const m=new THREE.MeshStandardMaterial({color:0xFFFFFF,flatShading:true,emissive:0x333333});const mn=new THREE.Mesh(new THREE.DodecahedronGeometry(5),m);const s1=new THREE.Mesh(new THREE.DodecahedronGeometry(3),m);s1.position.set(4,-1,0);const s2=new THREE.Mesh(new THREE.DodecahedronGeometry(3.5),m);s2.position.set(-4,-0.5,1);g.add(mn,s1,s2);g.position.set(x,y,z);g.castShadow=true;scene.add(g);gameState.sceneObjects.push(g);gameState.clouds.push({mesh:g,speed:0.2+Math.random()*0.3});}
+        function createCow(x,y,z){const g=new THREE.Group();const m=new THREE.MeshStandardMaterial({color:0xFFFFFF});const b=new THREE.Mesh(new THREE.BoxGeometry(1.5,1,2.5),m);b.position.y=1.5;g.add(b);const h=new THREE.Mesh(new THREE.BoxGeometry(0.8,0.8,0.8),m);h.position.set(0,2.2,1.5);g.add(h);const l=[];[[0.5,1,0.8],[-0.5,1,0.8],[0.5,1,-0.8],[-0.5,1,-0.8]].forEach(p=>{const lg=new THREE.Mesh(new THREE.BoxGeometry(0.4,1,0.4),m);lg.position.set(...p);g.add(lg);l.push(lg);});g.position.set(x,y,z);scene.add(g);gameState.sceneObjects.push(g);gameState.animals.push({mesh:g,legs:l,rotY:Math.random()*6,moveState:'idle',timer:2});}
+
+        function createZone(x, offZ, z, type, label, prov) {
+            const y = getTerrainHeight(x, z);
+            const group = new THREE.Group();
+            
+            if(type === 'shop') {
+                const wood = new THREE.MeshStandardMaterial({color:0x8B4513});
+                const roofMat = new THREE.MeshStandardMaterial({color: (prov.landmark === 'gadang' ? 0x8B0000 : 0xA0522D)});
+                if (prov.landmark === 'gadang') {
+                    const body = new THREE.Mesh(new THREE.BoxGeometry(4, 3, 4), wood); body.position.y = 1.5; group.add(body);
+                    const r1 = new THREE.Mesh(new THREE.ConeGeometry(3, 4, 4), roofMat); r1.position.set(-1.5, 4, 0); r1.scale.x=1.5;
+                    const r2 = new THREE.Mesh(new THREE.ConeGeometry(3, 4, 4), roofMat); r2.position.set(1.5, 4, 0); r2.scale.x=1.5;
+                    group.add(r1, r2);
+                } else {
+                    [[-2,-2],[2,-2],[-2,2],[2,2]].forEach(p => { const pl = new THREE.Mesh(new THREE.BoxGeometry(0.3,3,0.3), wood); pl.position.set(p[0],1.5,p[1]); group.add(pl); });
+                    const roof = new THREE.Mesh(new THREE.ConeGeometry(4, 2, 4), roofMat); roof.position.y = 4; roof.rotation.y = Math.PI/4; roof.scale.set(1.2,1,1.2); group.add(roof);
+                }
+                if(label) { const lbl = new THREE.Mesh(new THREE.BoxGeometry(3,0.8,0.1), new THREE.MeshStandardMaterial({color:0xFFFFFF})); lbl.position.set(0,2.5,2.1); group.add(lbl); }
+            } else if (type === 'level_up') {
+                if(prov.landmark === 'candi' || prov.type === 'bali') {
+                    const st = new THREE.MeshStandardMaterial({color:0x555555});
+                    const p1 = new THREE.Mesh(new THREE.BoxGeometry(1.5,6,1.5), st); p1.position.set(-2,3,0);
+                    const p2 = new THREE.Mesh(new THREE.BoxGeometry(1.5,6,1.5), st); p2.position.set(2,3,0);
+                    group.add(p1,p2);
+                } else {
+                    const st = new THREE.MeshStandardMaterial({color:0x7f8c8d});
+                    const p1 = new THREE.Mesh(new THREE.BoxGeometry(1,8,1), st); p1.position.set(-3,4,0);
+                    const p2 = new THREE.Mesh(new THREE.BoxGeometry(1,8,1), st); p2.position.set(3,4,0);
+                    const top = new THREE.Mesh(new THREE.BoxGeometry(7,1,1), st); top.position.set(0,7.5,0);
+                    group.add(p1,p2,top);
+                }
+                const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.8), new THREE.MeshStandardMaterial({color:0xFFD700, emissive:0xFFD700})); star.position.set(0,5,0); group.add(star); group.userData.star = star;
+            } else { 
+                const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.2,0.2,8), new THREE.MeshStandardMaterial({color:0xAAAAAA})); pole.position.y = 4; group.add(pole);
+                const flag = new THREE.Group(); const r = new THREE.Mesh(new THREE.BoxGeometry(2,0.6,0.1), new THREE.MeshStandardMaterial({color:0xFF0000})); r.position.set(1,0.3,0); const w = new THREE.Mesh(new THREE.BoxGeometry(2,0.6,0.1), new THREE.MeshStandardMaterial({color:0xFFFFFF})); w.position.set(1,-0.3,0); flag.add(r,w); flag.position.y = 7.5; group.add(flag); group.userData.flag = flag;
+            }
+
+            group.position.set(x, y, z);
+            const pad = new THREE.Mesh(new THREE.CylinderGeometry(4, 4.5, 0.3, 16), new THREE.MeshStandardMaterial({color: 0x333333})); pad.position.set(x, y+0.15, z); scene.add(pad); gameState.sceneObjects.push(pad);
+            group.userData = { ...group.userData, initialY: y, timeOffset: Math.random()*100, type: type, label: label, x:x, z:z };
+            scene.add(group); gameState.sceneObjects.push(group); zones.push(group.userData);
+        }
+
+        // --- 5. PLAYER & INPUT ---
+        const player = new THREE.Group(); scene.add(player);
+        const matSkin = new THREE.MeshStandardMaterial({ color: gameState.colors[0], roughness:0.8 }); 
+        const matHead = new THREE.MeshStandardMaterial({ color: 0xF5DEB3, roughness:0.5 });
+        const matDark = new THREE.MeshStandardMaterial({ color: 0x2c3e50, roughness:0.8 });
+        const torso = new THREE.Mesh(new THREE.BoxGeometry(1, 1.5, 0.5), matSkin); torso.position.y = 1.5; torso.castShadow = true; player.add(torso);
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), matHead); head.position.y = 2.8; head.castShadow = true; player.add(head);
+        const legL = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.5, 0.5), matDark); legL.position.set(-0.25, 0.75, 0); legL.castShadow = true; player.add(legL);
+        const legR = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.5, 0.5), matDark); legR.position.set(0.25, 0.75, 0); legR.castShadow = true; player.add(legR);
+        const armL = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.5, 0.5), matSkin); armL.position.set(-0.75, 1.5, 0); armL.castShadow = true; player.add(armL);
+        const armR = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.5, 0.5), matSkin); armR.position.set(0.75, 1.5, 0); armR.castShadow = true; player.add(armR);
+
+        const keys = { w:false, a:false, s:false, d:false, space:false };
+        document.addEventListener('keydown', (e) => { 
+            if(document.getElementById('main-menu').style.display !== 'none') return;
+            if(!gameState.isModalOpen && document.getElementById('level-overlay').style.display !== 'flex') {
+                const k = e.key.toLowerCase(); if(keys.hasOwnProperty(k)) keys[k]=true; 
+                if(e.code==='Space') keys.space=true; if(e.code==='KeyE') interact();
+                if(e.code.startsWith('Arrow')) { if(e.code==='ArrowUp') keys.w=true; if(e.code==='ArrowDown') keys.s=true; if(e.code==='ArrowLeft') keys.a=true; if(e.code==='ArrowRight') keys.d=true; }
+            }
+        });
+        document.addEventListener('keyup', (e) => { const k = e.key.toLowerCase(); if(keys.hasOwnProperty(k)) keys[k]=false; if(e.code==='Space') keys.space=false; if(e.code.startsWith('Arrow')) { if(e.code==='ArrowUp') keys.w=false; if(e.code==='ArrowDown') keys.s=false; if(e.code==='ArrowLeft') keys.a=false; if(e.code==='ArrowRight') keys.d=false; } });
+        document.addEventListener('mousedown', (e) => { if(e.button===0) gameState.isDragging=true; });
+        document.addEventListener('mouseup', () => gameState.isDragging=false);
+        document.addEventListener('mousemove', (e) => { if(gameState.isDragging) { gameState.camTheta -= e.movementX*0.005; gameState.camPhi -= e.movementY*0.005; gameState.camPhi = Math.max(0.1, Math.min(Math.PI/2-0.1, gameState.camPhi)); }});
+
+        // --- 6. GAME LOGIC ---
+        function generateMathQuestion(type) {
+            const lvl = gameState.level;
+            let n1=0, n2=0, ans=0, q="", r=10;
+            if(lvl<=5) { n1=Math.floor(Math.random()*20); n2=Math.floor(Math.random()*20); ans=n1+n2; q=`${n1} + ${n2}`; r=10; }
+            else if(lvl<=20) { n1=Math.floor(Math.random()*15); n2=Math.floor(Math.random()*10); ans=n1*n2; q=`${n1} x ${n2}`; r=20; }
+            else { n1=Math.floor(Math.random()*50); n2=Math.floor(Math.random()*50); ans=n1+n2; q=`${n1} + ${n2}`; r=30; }
+            let opts = [ans]; while(opts.length<3) { let f=ans+Math.floor(Math.random()*10)-5; if(f!=ans && !opts.includes(f)) opts.push(f); }
+            opts.sort(()=>Math.random()-0.5);
+            return { q: q+" = ?", options: opts, ansIdx: opts.indexOf(ans), reward: r, type:type };
+        }
+
+        function interact() { if(gameState.activeZone) (gameState.activeZone.type==='shop'?openShop():openQuiz(gameState.activeZone.type)); }
+        function openShop() { gameState.isModalOpen=true; document.getElementById('shop-modal').style.display='block'; keys.w=keys.a=keys.s=keys.d=false; }
+        function openQuiz(type) {
+            gameState.isModalOpen=true; const d = generateMathQuestion(type);
+            document.getElementById('quiz-modal').style.display='block'; document.getElementById('quiz-title').innerText=type==='level_up'?"UJIAN PERBATASAN":"Kuis Pengetahuan";
+            document.getElementById('quiz-question').innerText=d.q;
+            const div = document.getElementById('quiz-options'); div.innerHTML='';
+            d.options.forEach((o,i) => {
+                const b = document.createElement('button'); b.className='btn btn-answer'; b.innerText=o;
+                b.onclick = () => { 
+                    if(i===d.ansIdx) { gameState.points+=d.reward; if(d.type==='level_up') completeLevel(); else alert("Benar! +"+d.reward); } else alert("Salah!");
+                    closeModal('quiz-modal'); updateHUD();
+                }; div.appendChild(b);
+            }); keys.w=keys.a=keys.s=keys.d=false;
+        }
+        window.buyUpgrade = function(t) { 
+            const c = t==='skin'?100:50; 
+            if(gameState.points>=c) { 
+                gameState.points-=c; if(t==='speed') gameState.speedLvl+=0.2; if(t==='jump') gameState.jumpLvl+=0.2;
+                if(t==='skin') { gameState.colorIdx=(gameState.colorIdx+1)%gameState.colors.length; matSkin.color.setHex(gameState.colors[gameState.colorIdx]); }
+                document.getElementById('shop-message').innerText="Mantap!"; document.getElementById('shop-message').style.color="green"; updateHUD();
+            } else { document.getElementById('shop-message').innerText="Uang Belum Cukup"; document.getElementById('shop-message').style.color="red"; }
+        }
+        window.closeModal = function(id) { document.getElementById(id).style.display='none'; gameState.isModalOpen=false; }
+        
+        function completeLevel() {
+            if(gameState.level >= gameState.maxLevels) { 
+                alert("SELAMAT! Kamu Telah Mengelilingi Seluruh Indonesia!"); 
+            } else {
+                alert("LULUS! Provinsi berikutnya terbuka!");
+                if(gameState.level === gameState.maxUnlocked) {
+                    gameState.maxUnlocked++;
+                }
+            }
+            showMainMenu(); // Back to map to select next
+        }
+
+        function updateHUD() {
+            document.getElementById('points-display').innerText=gameState.points; 
+            document.getElementById('level-display').innerText=gameState.level;
+            const pName = PROVINCES[gameState.level-1] ? PROVINCES[gameState.level-1].name : "Unknown";
+            document.getElementById('province-display').innerText=pName;
+            document.getElementById('speed-display').innerText=gameState.speedLvl.toFixed(1); 
+            document.getElementById('jump-display').innerText=gameState.jumpLvl.toFixed(1);
+            const l = document.getElementById('leaderboard-list'); l.innerHTML='';
+            [...leaderboardData, {name:"KAMU", points:gameState.points}].sort((a,b)=>b.points-a.points).slice(0,5).forEach((p,i)=> {
+                l.innerHTML+=`<div class="lb-item ${p.name==='KAMU'?'me':''}"><span>#${i+1} ${p.name}</span><span>${p.points}</span></div>`;
+            });
+        }
+
+        // --- 7. MAIN LOOP ---
+        let velocityY = 0; const gravity = 50;
+        function animate() {
+            requestAnimationFrame(animate); 
+            // Pause 3D render when menu is open
+            if(document.getElementById('main-menu').style.display !== 'none') return;
+            
+            if(gameState.isModalOpen) return;
+            const dt = 0.016;
+
+            gameState.clouds.forEach(c => { c.mesh.position.x += c.speed*dt*5; if(c.mesh.position.x > 350) c.mesh.position.x = -350; });
+            gameState.waterParticles.forEach(p => { p.mesh.position.y += p.speed; if(p.mesh.position.y > p.baseY+3) p.mesh.position.y = p.baseY; });
+            gameState.animals.forEach(cow => {
+                cow.timer -= dt;
+                if(cow.timer <= 0) { cow.timer = 2 + Math.random() * 3; const action = Math.random(); if(action < 0.4) cow.moveState = 'idle'; else { cow.moveState = 'walk'; cow.rotY = Math.random() * Math.PI * 2; } }
+                if(cow.moveState === 'walk') {
+                    cow.mesh.rotation.y = cow.rotY; cow.mesh.translateZ(1.5 * dt);
+                    const t = Date.now() * 0.005; cow.legs.forEach((l,i) => l.rotation.x = Math.sin(t + (i%2)*Math.PI)*0.5);
+                    const cy = getTerrainHeight(cow.mesh.position.x, cow.mesh.position.z); cow.mesh.position.y = cy;
+                } else { cow.legs.forEach(l => l.rotation.x = 0); }
+            });
+            gameState.sceneObjects.forEach(o => { 
+                if(o.userData && o.userData.flag) o.userData.flag.rotation.y = Math.sin(Date.now()*0.003)*0.5; 
+                if(o.userData && o.userData.star) o.userData.star.rotation.y += 0.05;
+            });
+
+            const speed = 8 * gameState.speedLvl * dt;
+            const camDir = new THREE.Vector3(); camera.getWorldDirection(camDir); camDir.y=0; camDir.normalize();
+            const camRight = new THREE.Vector3(); camRight.crossVectors(new THREE.Vector3(0,1,0), camDir).normalize();
+            const move = new THREE.Vector3(0,0,0);
+            if(keys.w) move.add(camDir); if(keys.s) move.sub(camDir); if(keys.a) move.add(camRight); if(keys.d) move.sub(camRight);
+            
+            if(move.lengthSq()>0) {
+                move.normalize(); player.position.addScaledVector(move, speed);
+                const targetAngle = Math.atan2(move.x, move.z);
+                let diff = targetAngle - player.rotation.y;
+                while(diff>Math.PI) diff-=Math.PI*2; while(diff<-Math.PI) diff+=Math.PI*2;
+                player.rotation.y += diff*10*dt;
+                const t=Date.now()*0.015*gameState.speedLvl;
+                armL.rotation.x=Math.sin(t)*0.5; armR.rotation.x=-Math.sin(t)*0.5; legL.rotation.x=-Math.sin(t)*0.5; legR.rotation.x=Math.sin(t)*0.5;
+            } else { armL.rotation.x=0; armR.rotation.x=0; legL.rotation.x=0; legR.rotation.x=0; }
+
+            const dist = Math.sqrt(player.position.x**2 + player.position.z**2);
+            if(dist > gameState.mapLimit - 5) {
+                const angle = Math.atan2(player.position.z, player.position.x);
+                player.position.x = Math.cos(angle)*(gameState.mapLimit-5); player.position.z = Math.sin(angle)*(gameState.mapLimit-5);
+            }
+
+            const groundY = getTerrainHeight(player.position.x, player.position.z);
+            if(player.position.y > groundY) velocityY -= gravity * dt;
+            if(keys.space && player.position.y <= groundY+0.5) { velocityY = 18 * gameState.jumpLvl; keys.space=false; }
+            player.position.y += velocityY * dt;
+            if(player.position.y < groundY) { player.position.y = groundY; velocityY = 0; }
+
+            let nearby = null; let minD = 999;
+            gameState.sceneObjects.forEach(o => {
+                if(o.userData && o.userData.type) {
+                    const d = player.position.distanceTo(new THREE.Vector3(o.userData.x, player.position.y, o.userData.z));
+                    if(d<8 && d<minD) { minD=d; nearby=o.userData; }
+                }
+            });
+            const p = document.getElementById('interaction-prompt');
+            if(nearby) { gameState.activeZone=nearby; p.style.display='block'; p.innerText="[E] "+nearby.label; } 
+            else { gameState.activeZone=null; p.style.display='none'; }
+
+            const yOff = gameState.camRadius * Math.sin(gameState.camPhi);
+            const hDist = gameState.camRadius * Math.cos(gameState.camPhi);
+            const xOff = hDist * Math.sin(gameState.camTheta);
+            const zOff = hDist * Math.cos(gameState.camTheta);
+            camera.position.lerp(new THREE.Vector3(player.position.x+xOff, player.position.y+yOff+2, player.position.z+zOff), 0.1);
+            camera.lookAt(player.position.x, player.position.y+3, player.position.z);
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => { camera.aspect = window.innerWidth/window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); });
+        const _origGen = generateWorld; generateWorld = function() { zones.length=0; _origGen(); };
+        
+        // Initial Start
+        renderMainMenu();
+        animate(); 
+    </script>
+</body>
+</html>
